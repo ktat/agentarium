@@ -29,6 +29,7 @@ var DefaultUserScopes = []string{
 	"channels:read",
 	"groups:read",
 	"users:read",
+	"files:read", // 添付ファイルの取得（DownloadFile）
 }
 
 type OAuthClient struct {
