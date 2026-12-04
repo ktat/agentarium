@@ -63,6 +63,16 @@ type Message struct {
 	Subtype   string
 	Text      string
 	ThreadTS  string
+	Files     []File // メッセージに添付されたファイル
+}
+
+// File はメッセージに添付されたファイルの情報。中身は APIClient.DownloadFile で取得する。
+type File struct {
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	Mimetype           string `json:"mimetype"`
+	URLPrivateDownload string `json:"url_private_download"`
+	Size               int64  `json:"size"`
 }
 
 // User は users.info の必要項目。

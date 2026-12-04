@@ -22,6 +22,8 @@ var (
 	ErrNotInChannel    = errors.New("not_in_channel")
 	ErrMissingScope    = errors.New("missing_scope")
 	ErrInvalidAuth     = errors.New("invalid_auth")
+	// ErrFileTooLarge は DownloadFile の上限を超えたことを表す。
+	ErrFileTooLarge = errors.New("file_too_large")
 )
 
 type APIClient struct {
@@ -41,6 +43,7 @@ type rawMessage struct {
 	Text     string `json:"text"`
 	TS       string `json:"ts"`
 	ThreadTS string `json:"thread_ts"`
+	Files    []File `json:"files"`
 }
 
 type messagesResponse struct {
@@ -173,7 +176,42 @@ func rawToMessage(channelID string, rm rawMessage) Message {
 		Subtype:   rm.Subtype,
 		Text:      rm.Text,
 		ThreadTS:  rm.ThreadTS,
+		Files:     rm.Files,
 	}
+}
+
+// DownloadFile は添付ファイル f の中身を w に書き、書いたバイト数を返す。
+// maxBytes を超えたら ErrFileTooLarge。権限（files:read）が足りないと Slack は 200 で
+// HTML のログイン画面を返すため、Content-Type が text/html なら ErrMissingScope とする。
+func (c *APIClient) DownloadFile(ctx context.Context, f File, w io.Writer, maxBytes int64) (int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.URLPrivateDownload, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token.Reveal())
+	client := c.HTTPClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("download %s: status %d", f.Name, resp.StatusCode)
+	}
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+		return 0, ErrMissingScope
+	}
+	n, err := io.Copy(w, io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return n, err
+	}
+	if n > maxBytes {
+		return n, ErrFileTooLarge
+	}
+	return n, nil
 }
 
 type userResponse struct {
